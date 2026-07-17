@@ -21,7 +21,7 @@ class UserAdmin(BaseUserAdmin):
     add_fieldsets = (
         (None, {
             'classes': ('wide',),
-            'fields': ('phone', 'google_uid', 'email', 'is_verified', 'is_active', 'is_staff'),
+            'fields': ('phone', 'google_uid', 'email', 'password1', 'password2', 'is_verified', 'is_active', 'is_staff'),
         }),
     )
     

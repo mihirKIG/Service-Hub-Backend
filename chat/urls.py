@@ -6,13 +6,15 @@ from .views import (
     MessageListView,
     MessageCreateView,
     unread_messages_count,
-    mark_messages_read
+    mark_messages_read,
+    get_or_create_booking_chat
 )
 
 urlpatterns = [
     # Chat Rooms
     path('rooms/', ChatRoomListView.as_view(), name='chatroom-list'),
-    path('rooms/create/', ChatRoomCreateView.as_view(), name='chatroom-create'),
+    path('rooms/booking/', get_or_create_booking_chat, name='chatroom-booking'),  # NEW: Dedicated booking endpoint
+    path('rooms/create/', ChatRoomCreateView.as_view(), name='chatroom-create'),  # Legacy endpoint
     path('rooms/<int:pk>/', ChatRoomDetailView.as_view(), name='chatroom-detail'),
     
     # Messages

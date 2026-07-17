@@ -1,7 +1,7 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.conf import settings
 from decimal import Decimal
 import uuid
@@ -167,7 +167,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 'message': f'Payment gateway error: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @action(detail=False, methods=['post'])
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
     def validate(self, request):
         """
         Validate payment after successful transaction
@@ -281,7 +281,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 'message': 'Payment not found'
             }, status=status.HTTP_404_NOT_FOUND)
 
-    @action(detail=False, methods=['post'])
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
     def ipn(self, request):
         """
         IPN (Instant Payment Notification) handler from SSLCommerz

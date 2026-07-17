@@ -31,9 +31,11 @@ class BookingListView(generics.ListAPIView):
     def get_queryset(self):
         user = self.request.user
         
-        # If user is a provider, show bookings for their provider profile
-        if hasattr(user, 'provider_profile'):
-            queryset = Booking.objects.filter(provider=user.provider_profile)
+        # If user is a provider (new system), show bookings where they are the provider
+        if user.role == 'provider' and user.provider_status == 'approved':
+            queryset = Booking.objects.filter(
+                Q(provider_user=user) | Q(provider__user=user)
+            )
         else:
             # Otherwise show bookings where user is the customer
             queryset = Booking.objects.filter(customer=user)
@@ -77,14 +79,16 @@ class BookingCreateView(generics.CreateAPIView):
         booking = serializer.save()
         
         # Update provider booking count
-        booking.provider.total_bookings += 1
-        booking.provider.save()
+        try:
+            booking.provider.total_bookings += 1
+            booking.provider.save(update_fields=['total_bookings'])
+        except Exception as e:
+            print(f"Failed to update provider booking count: {e}")
         
         # Send notification to provider
         try:
             notify_new_booking(booking)
         except Exception as e:
-            # Log error but don't fail booking creation
             print(f"Failed to send booking notification: {e}")
         
         return Response(
@@ -103,6 +107,22 @@ class BookingUpdateView(generics.UpdateAPIView):
         return Booking.objects.filter(
             Q(customer=user) | Q(provider__user=user)
         )
+    
+    def update(self, request, *args, **kwargs):
+        response = super().update(request, *args, **kwargs)
+        
+        if response.status_code == 200:
+            booking = self.get_object()
+            
+            try:
+                if booking.status == 'confirmed':
+                    notify_booking_confirmed(booking)
+                elif booking.status == 'completed':
+                    notify_booking_completed(booking)
+            except Exception as e:
+                print(f"Failed to send booking status notification: {e}")
+        
+        return response
 
 
 class BookingCancelView(generics.UpdateAPIView):
@@ -207,14 +227,20 @@ def booking_stats(request):
     """Get booking statistics for the user"""
     user = request.user
     
-    if hasattr(user, 'provider_profile'):
-        provider = user.provider_profile
+    if user.role == 'provider' and user.provider_status == 'approved':
         stats = {
-            'total_bookings': provider.total_bookings,
-            'completed_bookings': provider.completed_bookings,
-            'completion_rate': provider.completion_rate,
-            'pending_bookings': Booking.objects.filter(provider=provider, status='pending').count(),
-            'confirmed_bookings': Booking.objects.filter(provider=provider, status='confirmed').count(),
+            'total_bookings': Booking.objects.filter(
+                Q(provider_user=user) | Q(provider__user=user)
+            ).count(),
+            'completed_bookings': Booking.objects.filter(
+                Q(provider_user=user) | Q(provider__user=user), status='completed'
+            ).count(),
+            'pending_bookings': Booking.objects.filter(
+                Q(provider_user=user) | Q(provider__user=user), status='pending'
+            ).count(),
+            'confirmed_bookings': Booking.objects.filter(
+                Q(provider_user=user) | Q(provider__user=user), status='confirmed'
+            ).count(),
         }
     else:
         stats = {

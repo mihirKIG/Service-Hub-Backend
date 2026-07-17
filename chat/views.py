@@ -3,6 +3,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from django.db.models import Q, Max
 from django.contrib.auth import get_user_model
+from bookings.models import Booking
 from .models import ChatRoom, Message
 from .serializers import (
     ChatRoomSerializer,
@@ -10,8 +11,10 @@ from .serializers import (
     MessageSerializer,
     MessageCreateSerializer
 )
+import logging
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 class ChatRoomListView(generics.ListAPIView):
@@ -42,39 +45,165 @@ class ChatRoomDetailView(generics.RetrieveAPIView):
 
 
 class ChatRoomCreateView(generics.CreateAPIView):
-    """Create or get existing chat room"""
+    """Create chat room for a specific booking (legacy endpoint)"""
     serializer_class = ChatRoomCreateSerializer
     permission_classes = [permissions.IsAuthenticated]
     
     def create(self, request, *args, **kwargs):
+        """Create or get existing chat room for a booking"""
+        logger.info("📨 Chat room request via /create/ endpoint from user: %s", request.user.email)
+        
+        # Validate request
         serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        
-        other_user = User.objects.get(id=serializer.validated_data['other_user_id'])
-        current_user = request.user
-        
-        # Determine who is customer and who is provider
-        if hasattr(current_user, 'provider_profile'):
-            provider = current_user
-            customer = other_user
-        elif hasattr(other_user, 'provider_profile'):
-            provider = other_user
-            customer = current_user
-        else:
+        if not serializer.is_valid():
+            logger.error("❌ Validation errors: %s", serializer.errors)
             return Response(
-                {'error': 'At least one participant must be a provider'},
+                {
+                    "error": "Validation failed",
+                    "details": serializer.errors
+                },
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Get or create chatroom
-        chatroom, created = ChatRoom.objects.get_or_create(
-            customer=customer,
-            provider=provider
+        booking_id = serializer.validated_data['booking_id']
+        
+        # Get booking
+        try:
+            booking = Booking.objects.select_related('customer', 'provider', 'provider_user').get(id=booking_id)
+            logger.info("✅ Found booking #%s", booking.id)
+        except Booking.DoesNotExist:
+            logger.error("❌ Booking #%s not found", booking_id)
+            return Response(
+                {"error": "Booking not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Authorization check
+        provider_user = booking.provider_user or (booking.provider.user if booking.provider else None)
+        is_customer = booking.customer == request.user
+        is_provider = provider_user == request.user
+        
+        if not (is_customer or is_provider):
+            logger.error("❌ User %s not authorized for booking #%s", request.user.email, booking.id)
+            return Response(
+                {"error": "You are not authorized to access this booking"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Get or create chat room
+        try:
+            chatroom, created = ChatRoom.objects.get_or_create(
+                booking=booking,
+                defaults={
+                    'customer': booking.customer,
+                    'provider': provider_user,
+                }
+            )
+            
+            if created:
+                logger.info("✅ Chat room created: ID=%s", chatroom.id)
+                response_status = status.HTTP_201_CREATED
+            else:
+                logger.info("♻️  Chat room exists: ID=%s", chatroom.id)
+                response_status = status.HTTP_200_OK
+            
+            return Response(
+                ChatRoomSerializer(chatroom, context={'request': request}).data,
+                status=response_status
+            )
+            
+        except Exception as e:
+            logger.error("❌ Error creating chat room: %s", str(e))
+            return Response(
+                {"error": f"Failed to create chat room: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+@api_view(['POST'])
+@permission_classes([permissions.IsAuthenticated])
+def get_or_create_booking_chat(request):
+    """
+    Get existing or create new chat room for a booking.
+    Each booking has exactly ONE chat room.
+    
+    POST /api/chat/rooms/booking/
+    Body: { "booking_id": 123 } or { "bookingId": 123 }
+    
+    Returns:
+        200 OK - Existing or newly created chat room
+        400 Bad Request - Invalid data
+        403 Forbidden - Not authorized for this booking
+        404 Not Found - Booking not found
+    """
+    logger.info("📨 Chat room request from user: %s (ID: %s)", request.user.email, request.user.id)
+    logger.info("   Request data: %s", request.data)
+    
+    # Validate request
+    serializer = ChatRoomCreateSerializer(data=request.data, context={'request': request})
+    if not serializer.is_valid():
+        logger.error("❌ Validation errors: %s", serializer.errors)
+        return Response(
+            {
+                "error": "Validation failed",
+                "details": serializer.errors
+            },
+            status=status.HTTP_400_BAD_REQUEST
         )
+    
+    booking_id = serializer.validated_data['booking_id']
+    
+    # Get booking
+    try:
+        booking = Booking.objects.select_related('customer', 'provider', 'provider_user').get(id=booking_id)
+        logger.info("✅ Found booking #%s", booking.id)
+    except Booking.DoesNotExist:
+        logger.error("❌ Booking #%s not found", booking_id)
+        return Response(
+            {"error": "Booking not found"},
+            status=status.HTTP_404_NOT_FOUND
+        )
+    
+    # Authorization check (already done in serializer, but double-check for security)
+    user = request.user
+    provider_user = booking.provider_user or (booking.provider.user if booking.provider else None)
+    is_customer = booking.customer == user
+    is_provider = provider_user == user
+    
+    if not (is_customer or is_provider):
+        logger.error("❌ User %s not authorized for booking #%s", user.email, booking.id)
+        return Response(
+            {"error": "You are not authorized to access this booking"},
+            status=status.HTTP_403_FORBIDDEN
+        )
+    
+    # Get or create chat room for this booking
+    try:
+        chatroom, created = ChatRoom.objects.get_or_create(
+            booking=booking,
+            defaults={
+                'customer': booking.customer,
+                'provider': provider_user,
+            }
+        )
+        
+        if created:
+            logger.info("✅ Chat room created: ID=%s for booking #%s", chatroom.id, booking.id)
+            response_status = status.HTTP_201_CREATED
+        else:
+            logger.info("♻️  Chat room already exists: ID=%s for booking #%s", chatroom.id, booking.id)
+            response_status = status.HTTP_200_OK
         
         return Response(
             ChatRoomSerializer(chatroom, context={'request': request}).data,
-            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+            status=response_status
+        )
+        
+    except Exception as e:
+        logger.error("❌ Error creating/getting chat room: %s", str(e))
+        return Response(
+            {"error": f"Failed to create chat room: {str(e)}"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 

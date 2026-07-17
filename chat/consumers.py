@@ -1,7 +1,6 @@
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.db import database_sync_to_async
 from django.contrib.auth import get_user_model
-import json
 
 User = get_user_model()
 
@@ -111,18 +110,39 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     
     @database_sync_to_async
     def verify_chatroom_access(self):
-        """Verify user has access to chatroom"""
+        """
+        Verify user has access to chatroom.
+        
+        For booking-based chats:
+        - Only booking customer and provider can access
+        - Chat room must be active
+        
+        Returns:
+            bool: True if user has access, False otherwise
+        """
         from .models import ChatRoom
-        from django.db.models import Q
         
         try:
-            chatroom = ChatRoom.objects.get(
+            chatroom = ChatRoom.objects.select_related(
+                'booking', 'customer', 'provider'
+            ).get(
                 id=self.chatroom_id,
                 is_active=True
             )
-            return (chatroom.customer == self.user or 
-                    chatroom.provider == self.user)
+            
+            # User must be either customer or provider
+            has_access = (
+                chatroom.customer == self.user or 
+                chatroom.provider == self.user
+            )
+            
+            if not has_access:
+                print(f"❌ WebSocket: Access denied for user {self.user.id} to chatroom {self.chatroom_id}")
+            
+            return has_access
+            
         except ChatRoom.DoesNotExist:
+            print(f"❌ WebSocket: Chatroom {self.chatroom_id} not found or inactive")
             return False
     
     @database_sync_to_async

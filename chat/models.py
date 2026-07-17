@@ -5,14 +5,20 @@ User = get_user_model()
 
 
 class ChatRoom(models.Model):
-    """Chat room between customer and provider"""
+    """Chat room for a specific booking between customer and provider"""
     
-    # Participants
+    # Each booking gets its own chat room
+    booking = models.OneToOneField(
+        'bookings.Booking', 
+        on_delete=models.CASCADE, 
+        related_name='chatroom', 
+        unique=True,
+        help_text='Each booking has one dedicated chat room'
+    )
+    
+    # Participants (denormalized for easier queries)
     customer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='customer_chatrooms')
     provider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='provider_chatrooms')
-    
-    # Metadata
-    booking = models.ForeignKey('bookings.Booking', on_delete=models.SET_NULL, null=True, blank=True, related_name='chatroom')
     
     # Status
     is_active = models.BooleanField(default=True)
@@ -24,10 +30,14 @@ class ChatRoom(models.Model):
     class Meta:
         db_table = 'chat_rooms'
         ordering = ['-updated_at']
-        unique_together = ['customer', 'provider']
+        indexes = [
+            models.Index(fields=['customer', '-updated_at']),
+            models.Index(fields=['provider', '-updated_at']),
+            models.Index(fields=['booking']),
+        ]
     
     def __str__(self):
-        return f"Chat: {self.customer.email} - {self.provider.email}"
+        return f"Chat for Booking #{self.booking.id}: {self.customer.email} - {self.provider.email}"
     
     @property
     def room_name(self):

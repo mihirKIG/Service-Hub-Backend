@@ -32,23 +32,33 @@ class BookingSerializer(serializers.ModelSerializer):
 class BookingCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating bookings"""
     provider_id = serializers.IntegerField(write_only=True)
+    payment_transaction_id = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    payment_status = serializers.ChoiceField(
+        choices=Booking.PAYMENT_STATUS,
+        write_only=True,
+        required=False,
+        default='pending'
+    )
     
     class Meta:
         model = Booking
         fields = (
             'provider_id', 'service_title', 'service_description',
             'booking_date', 'start_time', 'end_time', 'duration_hours',
-            'service_address', 'city', 'postal_code', 'customer_notes'
+            'service_address', 'city', 'postal_code', 'customer_notes',
+            'payment_transaction_id', 'payment_status'
         )
     
     def validate(self, attrs):
         from providers.models import Provider
         from django.utils import timezone
         import datetime
+        from decimal import Decimal
         
         # Validate provider exists
+        provider_id = attrs.get('provider_id')
         try:
-            provider = Provider.objects.get(id=attrs['provider_id'])
+            provider = Provider.objects.get(id=provider_id)
         except Provider.DoesNotExist:
             raise serializers.ValidationError({"provider_id": "Provider not found"})
         
@@ -65,6 +75,10 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         if attrs['end_time'] <= attrs['start_time']:
             raise serializers.ValidationError({"end_time": "End time must be after start time"})
         
+        # Ensure duration_hours is a Decimal (frontend sends string)
+        if 'duration_hours' in attrs:
+            attrs['duration_hours'] = Decimal(str(attrs['duration_hours']))
+        
         attrs['provider'] = provider
         attrs['hourly_rate'] = provider.hourly_rate
         
@@ -73,15 +87,33 @@ class BookingCreateSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         provider_id = validated_data.pop('provider_id')
         provider = validated_data.pop('provider')
+        payment_transaction_id = validated_data.pop('payment_transaction_id', '')
+        payment_status = validated_data.pop('payment_status', 'pending')
         customer = self.context['request'].user
         
-        # Set both provider (old field) and provider_user (new field) for compatibility
         booking = Booking.objects.create(
             customer=customer,
             provider=provider,
-            provider_user=provider.user,  # Set new field
+            provider_user=provider.user,
+            payment_status=payment_status,
             **validated_data
         )
+        
+        # Set advance_payment amount if payment was made
+        if payment_status == 'advance_paid' and booking.total_amount:
+            booking.advance_payment = booking.total_amount * 0.10
+            booking.save(update_fields=['advance_payment'])
+        
+        # Link payment to booking if transaction ID is provided
+        if payment_transaction_id:
+            try:
+                from payments.models import Payment
+                payment = Payment.objects.get(tran_id=payment_transaction_id)
+                payment.booking = booking
+                payment.save(update_fields=['booking'])
+            except Exception:
+                pass
+        
         return booking
 
 

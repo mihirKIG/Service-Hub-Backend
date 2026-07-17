@@ -12,6 +12,11 @@ from bookings.models import Booking
 from bookings.serializers import BookingSerializer
 from payments.models import ProviderEarnings
 from utils.permissions import IsApprovedProvider
+from notifications.utils import (
+    notify_booking_confirmed,
+    notify_booking_cancelled,
+    notify_booking_completed,
+)
 
 
 class ProviderOrderListView(generics.ListAPIView):
@@ -59,7 +64,11 @@ class AcceptOrderView(APIView):
         order.accepted_at = timezone.now()
         order.save()
         
-        # TODO: Send notification to customer
+        # Notify customer that their order was accepted
+        try:
+            notify_booking_confirmed(order)
+        except Exception as e:
+            print(f"Failed to send order accepted notification: {e}")
         
         return Response({
             'success': True,
@@ -94,7 +103,11 @@ class RejectOrderView(APIView):
         order.cancellation_reason = reason
         order.save()
         
-        # TODO: Send notification to customer
+        # Notify customer that their order was rejected
+        try:
+            notify_booking_cancelled(order, cancelled_by='provider')
+        except Exception as e:
+            print(f"Failed to send order rejected notification: {e}")
         
         return Response({
             'success': True,
@@ -166,7 +179,12 @@ class UpdateOrderStatusView(APIView):
         
         order.save()
         
-        # TODO: Send notification to customer
+        # Notify customer on status change
+        try:
+            if new_status == 'completed':
+                notify_booking_completed(order)
+        except Exception as e:
+            print(f"Failed to send order status notification: {e}")
         
         return Response({
             'success': True,
@@ -243,8 +261,11 @@ class CancelOrderView(APIView):
         order.cancelled_by = request.user
         order.save()
         
-        # TODO: Send notification to customer
-        # TODO: Handle refund if payment was made
+        # Notify customer that order was cancelled
+        try:
+            notify_booking_cancelled(order, cancelled_by='provider')
+        except Exception as e:
+            print(f"Failed to send order cancel notification: {e}")
         
         return Response({
             'success': True,

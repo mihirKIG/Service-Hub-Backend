@@ -71,19 +71,8 @@ def unread_count(request):
         is_read=False,
         is_deleted=False
     ).count()
-    return Response({'count': count})
-    try:
-        notification = Notification.objects.get(pk=pk, user=request.user)
-        notification.mark_as_read()
-        return Response(
-            {'message': 'Notification marked as read'},
-            status=status.HTTP_200_OK
-        )
-    except Notification.DoesNotExist:
-        return Response(
-            {'error': 'Notification not found'},
-            status=status.HTTP_404_NOT_FOUND
-        )
+    
+    return Response({'unread_count': count})
 
 
 @api_view(['POST'])
@@ -136,19 +125,6 @@ def clear_all_notifications(request):
         {'message': f'{count} notifications cleared'},
         status=status.HTTP_200_OK
     )
-
-
-@api_view(['GET'])
-@permission_classes([permissions.IsAuthenticated])
-def unread_count(request):
-    """Get count of unread notifications"""
-    count = Notification.objects.filter(
-        user=request.user,
-        is_read=False,
-        is_deleted=False
-    ).count()
-    
-    return Response({'unread_count': count})
 
 
 # Notification Preferences
