@@ -77,20 +77,25 @@ class BookingCreateView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         booking = serializer.save()
-        
-        # Update provider booking count
-        try:
-            booking.provider.total_bookings += 1
-            booking.provider.save(update_fields=['total_bookings'])
-        except Exception as e:
-            print(f"Failed to update provider booking count: {e}")
-        
-        # Send notification to provider
-        try:
-            notify_new_booking(booking)
-        except Exception as e:
-            print(f"Failed to send booking notification: {e}")
-        
+
+        # serializer.create() returns the pre-existing booking (instead of
+        # creating a new one) when this payment already has one - skip the
+        # side effects below so a retry can't double-count stats or spam
+        # the provider with duplicate "new booking" notifications.
+        if not getattr(serializer, '_was_existing', False):
+            # Update provider booking count
+            try:
+                booking.provider.total_bookings += 1
+                booking.provider.save(update_fields=['total_bookings'])
+            except Exception as e:
+                print(f"Failed to update provider booking count: {e}")
+
+            # Send notification to provider
+            try:
+                notify_new_booking(booking)
+            except Exception as e:
+                print(f"Failed to send booking notification: {e}")
+
         return Response(
             BookingSerializer(booking).data,
             status=status.HTTP_201_CREATED
@@ -115,7 +120,7 @@ class BookingUpdateView(generics.UpdateAPIView):
             booking = self.get_object()
             
             try:
-                if booking.status == 'confirmed':
+                if booking.status == 'accepted':
                     notify_booking_confirmed(booking)
                 elif booking.status == 'completed':
                     notify_booking_completed(booking)

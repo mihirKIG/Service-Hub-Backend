@@ -90,7 +90,23 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         payment_transaction_id = validated_data.pop('payment_transaction_id', '')
         payment_status = validated_data.pop('payment_status', 'pending')
         customer = self.context['request'].user
-        
+
+        # Idempotency: the frontend retries booking creation on any failed
+        # response (see PaymentSuccess.jsx), but a failed HTTP response
+        # doesn't mean the booking wasn't created server-side - it may have
+        # crashed on something *after* Booking.objects.create() succeeded.
+        # Without this check, every retry (or duplicate click) for the same
+        # payment created a brand new duplicate booking.
+        self._was_existing = False
+        if payment_transaction_id:
+            from payments.models import Payment
+            existing_payment = Payment.objects.filter(
+                tran_id=payment_transaction_id, booking__isnull=False
+            ).select_related('booking').first()
+            if existing_payment:
+                self._was_existing = True
+                return existing_payment.booking
+
         booking = Booking.objects.create(
             customer=customer,
             provider=provider,
@@ -98,10 +114,11 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             payment_status=payment_status,
             **validated_data
         )
-        
+
         # Set advance_payment amount if payment was made
         if payment_status == 'advance_paid' and booking.total_amount:
-            booking.advance_payment = booking.total_amount * 0.10
+            from decimal import Decimal
+            booking.advance_payment = booking.total_amount * Decimal('0.10')
             booking.save(update_fields=['advance_payment'])
         
         # Link payment to booking if transaction ID is provided
@@ -127,13 +144,15 @@ class BookingUpdateSerializer(serializers.ModelSerializer):
     def validate_status(self, value):
         current_status = self.instance.status
         
-        # Define valid status transitions
+        # Define valid status transitions (must match Booking.STATUS_CHOICES)
         valid_transitions = {
-            'pending': ['confirmed', 'cancelled'],
-            'confirmed': ['in_progress', 'cancelled'],
+            'pending': ['accepted', 'rejected', 'cancelled'],
+            'accepted': ['on_the_way', 'in_progress', 'cancelled'],
+            'on_the_way': ['in_progress', 'cancelled'],
             'in_progress': ['completed', 'cancelled'],
             'completed': [],
             'cancelled': ['refunded'],
+            'rejected': [],
             'refunded': []
         }
         
@@ -148,10 +167,10 @@ class BookingUpdateSerializer(serializers.ModelSerializer):
         from django.utils import timezone
         
         status = validated_data.get('status')
-        
+
         # Update timestamp based on status
-        if status == 'confirmed' and not instance.confirmed_at:
-            instance.confirmed_at = timezone.now()
+        if status == 'accepted' and not instance.accepted_at:
+            instance.accepted_at = timezone.now()
         elif status == 'completed' and not instance.completed_at:
             instance.completed_at = timezone.now()
             # Update provider stats
