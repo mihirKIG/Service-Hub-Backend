@@ -57,6 +57,12 @@ class SendOTPView(APIView):
     OTP stored in cache for 120 seconds
     """
     permission_classes = [permissions.AllowAny]
+    # A logged-out visitor has no JWT to send here by definition - if they
+    # happen to carry a stray Django session cookie (e.g. from an earlier
+    # /admin/ visit on the same domain), SessionAuthentication would enforce
+    # CSRF on this POST and block login/signup entirely in production. This
+    # view never touches request.user, so authentication is irrelevant here.
+    authentication_classes = []
 
     def post(self, request):
         serializer = SendOTPSerializer(data=request.data)
@@ -75,7 +81,9 @@ class VerifyOTPView(APIView):
     Returns JWT access & refresh tokens
     """
     permission_classes = [permissions.AllowAny]
-    
+    # See SendOTPView - same CSRF-vs-stray-session-cookie reasoning applies.
+    authentication_classes = []
+
     def post(self, request):
         serializer = VerifyOTPSerializer(data=request.data)
         
@@ -151,7 +159,9 @@ class GoogleAuthView(APIView):
     Creates user if new, returns JWT tokens
     """
     permission_classes = [permissions.AllowAny]
-    
+    # See SendOTPView - same CSRF-vs-stray-session-cookie reasoning applies.
+    authentication_classes = []
+
     def post(self, request):
         try:
             serializer = GoogleAuthSerializer(data=request.data, context={'request': request})
@@ -353,7 +363,9 @@ class AdminLoginView(APIView):
     Only allows login for staff/superuser accounts
     """
     permission_classes = [permissions.AllowAny]
-    
+    # See SendOTPView - same CSRF-vs-stray-session-cookie reasoning applies.
+    authentication_classes = []
+
     def post(self, request):
         phone = request.data.get('phone')
         password = request.data.get('password')

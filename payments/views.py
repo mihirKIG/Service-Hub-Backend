@@ -167,10 +167,22 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 'message': f'Payment gateway error: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny], authentication_classes=[])
     def validate(self, request):
         """
-        Validate payment after successful transaction
+        Validate payment after successful transaction.
+
+        Called by the browser right after SSLCommerz redirects back - at that
+        point there is no guarantee a JWT is attached (fresh page load) or
+        that no session cookie exists (e.g. a stale Django admin session on
+        the same domain). If authentication_classes were left at the default
+        (JWT + SessionAuthentication), DRF would fall through to
+        SessionAuthentication whenever no JWT is present, and it enforces
+        CSRF for any authenticated-by-cookie request - producing "CSRF
+        Failed: CSRF token missing" even though this view never reads
+        request.user. Security here comes from possession of the secret
+        tran_id/val_id, not from being logged in, so authentication is
+        deliberately disabled rather than merely permitted for anyone.
         """
         tran_id = request.data.get('tran_id')
         val_id = request.data.get('val_id')
@@ -281,10 +293,15 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 'message': 'Payment not found'
             }, status=status.HTTP_404_NOT_FOUND)
 
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny], authentication_classes=[])
     def ipn(self, request):
         """
-        IPN (Instant Payment Notification) handler from SSLCommerz
+        IPN (Instant Payment Notification) handler from SSLCommerz.
+
+        Called server-to-server by SSLCommerz, never by a logged-in browser -
+        same reasoning as validate() above: no request.user usage, so
+        authentication (and the CSRF check that comes with
+        SessionAuthentication) is disabled rather than merely permitted.
         """
         tran_id = request.data.get('tran_id')
         val_id = request.data.get('val_id')
@@ -323,10 +340,16 @@ class PaymentViewSet(viewsets.ModelViewSet):
             'success': True,
             'payments': serializer.data
         })    
-    @action(detail=False, methods=['post'], permission_classes=[])
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny], authentication_classes=[])
     def test_complete(self, request):
         """
-        Complete a test payment (only works in test mode)
+        Complete a test payment (only works in test mode).
+
+        Guarded below by the PAYMENT_TEST_MODE check, but that check runs
+        inside the view body - authentication/CSRF is evaluated first, so
+        this still needs authentication_classes=[] for the same reason as
+        validate()/ipn() above (same origin/session-cookie edge case would
+        otherwise CSRF-block it before the test-mode guard is even reached).
         """
         if not settings.PAYMENT_TEST_MODE:
             return Response({

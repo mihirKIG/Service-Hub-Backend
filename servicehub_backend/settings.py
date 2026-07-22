@@ -25,6 +25,51 @@ DEBUG = os.getenv('DEBUG', 'True') == 'True'
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 #ALLOWED_HOSTS = ['*'] if DEBUG else os.getenv('ALLOWED_HOSTS', '').split(',')
 
+# Public URLs for this deployment. This is the ONLY thing that should differ
+# between a local checkout and a VPS deployment of this exact codebase -
+# everything below (CORS, CSRF, SSLCommerz callback URLs further down) is
+# derived from these two values instead of being hardcoded per-environment.
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
+BACKEND_URL = os.getenv('BACKEND_URL', 'http://localhost:8000')
+
+# CORS/CSRF - env-driven so a VPS deployment never needs a code change.
+# CORS_ALLOWED_ORIGINS used to be a hardcoded localhost-only list, which
+# would silently CORS-block every real production frontend origin, since
+# CORS_ALLOW_ALL_ORIGINS is only True while DEBUG=True.
+_default_allowed_origins = (
+    'http://localhost:3000,http://localhost:3001,http://localhost:3002,'
+    'http://localhost:3003,http://localhost:5173,http://localhost:8000,'
+    'http://localhost:6397'
+)
+CORS_ALLOWED_ORIGINS = list({
+    origin.strip()
+    for origin in os.getenv('CORS_ALLOWED_ORIGINS', _default_allowed_origins).split(',')
+    if origin.strip()
+} | {FRONTEND_URL})
+CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_ALL_ORIGINS = DEBUG  # Only ever wildcard-open in local dev
+
+# Required by Django 4+ to accept unsafe (POST/PUT/PATCH/DELETE) requests
+# whose Origin header doesn't exactly match the request's own scheme+host -
+# which is the normal case for a VPS behind Nginx/another TLS-terminating
+# proxy unless SECURE_PROXY_SSL_HEADER (below) is also set correctly.
+CSRF_TRUSTED_ORIGINS = list({
+    origin.strip()
+    for origin in os.getenv('CSRF_TRUSTED_ORIGINS', _default_allowed_origins).split(',')
+    if origin.strip()
+} | {FRONTEND_URL})
+
+if not DEBUG:
+    # Trust the reverse proxy's X-Forwarded-Proto header so Django knows a
+    # request was originally HTTPS even though Nginx/the proxy talks to
+    # Django over plain HTTP internally. Without this, Django treats every
+    # request as insecure, which breaks CSRF origin checks and the secure
+    # cookie flags below on a typical VPS + Nginx deployment.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True') == 'True'
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -190,19 +235,6 @@ else:
         }
     }
 
-# CORS Settings (for React frontend)
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",  # Create React App default
-    "http://localhost:3001",
-    "http://localhost:3003",
-    "http://localhost:3002",  # Custom React port
-    "http://localhost:5173",  # Vite development server
-    "http://localhost:8000",
-    "http://localhost:6397",
-]
-CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_ALL_ORIGINS = DEBUG  # Allow all origins in development
-
 # Channels Configuration
 CHANNEL_LAYERS = {
     'default': {
@@ -242,12 +274,12 @@ SSLCZ_STORE_PASSWORD = os.getenv('SSLCZ_STORE_PASSWORD', '')
 SSLCZ_IS_SANDBOX = os.getenv('SSLCZ_IS_SANDBOX', 'True') == 'True'
 PAYMENT_TEST_MODE = os.getenv('PAYMENT_TEST_MODE', 'True') == 'True'  # Mock payments for testing
 
-# Payment URLs
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
+# Payment URLs - FRONTEND_URL/BACKEND_URL are defined near the top of this
+# file (next to ALLOWED_HOSTS) since CORS/CSRF also depend on them.
 PAYMENT_SUCCESS_URL = f'{FRONTEND_URL}/payment/success'
 PAYMENT_FAIL_URL = f'{FRONTEND_URL}/payment/fail'
 PAYMENT_CANCEL_URL = f'{FRONTEND_URL}/payment/cancel'
-PAYMENT_IPN_URL = os.getenv('PAYMENT_IPN_URL', 'http://localhost:8000/api/payments/ipn/')
+PAYMENT_IPN_URL = os.getenv('PAYMENT_IPN_URL', f'{BACKEND_URL}/api/payments/ipn/')
 
 # Celery Configuration
 CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
