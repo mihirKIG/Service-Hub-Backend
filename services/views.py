@@ -169,3 +169,31 @@ class ServiceViewSet(viewsets.ModelViewSet):
             return Response({'message': 'FAQ deleted successfully'}, status=status.HTTP_204_NO_CONTENT)
         except ServiceFAQ.DoesNotExist:
             return Response({'error': 'FAQ not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=True, methods=['get'], url_path='stats')
+    def service_stats(self, request, pk=None):
+        """Get statistics for a specific service"""
+        service = self.get_object()
+        from bookings.models import Booking
+        from reviews.models import Review
+
+        bookings = Booking.objects.filter(
+            provider=service.provider,
+            service_title=service.title
+        )
+
+        total_bookings = bookings.count()
+        completed_bookings = bookings.filter(status='completed').count()
+        total_revenue = sum(b.total_amount for b in bookings.filter(status='completed'))
+
+        reviews = Review.objects.filter(provider=service.provider)
+        avg_rating = reviews.aggregate(avg=Avg('rating'))['avg'] or 0
+        total_reviews = reviews.count()
+
+        return Response({
+            'bookings': total_bookings,
+            'completed_bookings': completed_bookings,
+            'revenue': float(total_revenue),
+            'rating': round(float(avg_rating), 1),
+            'reviews': total_reviews,
+        }, status=status.HTTP_200_OK)

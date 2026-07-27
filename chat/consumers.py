@@ -9,6 +9,7 @@ class ChatConsumer(AsyncJsonWebsocketConsumer):
     """WebSocket consumer for real-time chat"""
     
     async def connect(self):
+        print(f"WS_DEBUG [4/4] ChatConsumer.connect() — chatroom_id={self.scope['url_route']['kwargs'].get('chatroom_id')}, user={self.scope['user']}")
         self.chatroom_id = self.scope['url_route']['kwargs']['chatroom_id']
         self.room_group_name = f'chat_{self.chatroom_id}'
         self.user = self.scope['user']

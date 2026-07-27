@@ -20,9 +20,24 @@ jobs:
           port: ${{ secrets.PORT }}
 
           script: |
+            # Abort on the first failing command - without this, a failed
+            # step (e.g. git pull blocked by local server-side edits) was
+            # silently skipped and every later command still ran and
+            # succeeded on the OLD code, so the whole deploy reported green
+            # while shipping nothing. This is exactly what happened here:
+            # three deploys in a row "succeeded" without actually updating
+            # the server, because manual hotfixes on the server conflicted
+            # with incoming commits and silently blocked `git pull`.
+            set -e
+
             cd /root/Service-Hub-Backend
 
-            git pull origin main
+            # Force the deploy checkout to always match origin/main exactly.
+            # This directory should never be hand-edited - any hotfix must
+            # go through a real commit - so discarding local drift here is
+            # intentional, not risky.
+            git fetch origin main
+            git reset --hard origin/main
 
             source venv/bin/activate
 

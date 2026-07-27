@@ -328,3 +328,70 @@ def mark_messages_read(request, chatroom_id):
         {'message': f'{count} messages marked as read'},
         status=status.HTTP_200_OK
     )
+
+
+@api_view(['DELETE'])
+@permission_classes([permissions.IsAuthenticated])
+def delete_chat_room(request, pk):
+    """
+    DELETE /api/chat/rooms/{id}/delete/
+    Delete a chat room (only owner can delete)
+    """
+    try:
+        chatroom = ChatRoom.objects.get(
+            pk=pk,
+        )
+    except ChatRoom.DoesNotExist:
+        return Response(
+            {'error': 'Chat room not found'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    user = request.user
+    if chatroom.customer != user and chatroom.provider != user:
+        return Response(
+            {'error': 'You do not have permission to delete this chat room'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    chatroom.is_active = False
+    chatroom.save(update_fields=['is_active'])
+
+    return Response(
+        {'message': 'Room deleted'},
+        status=status.HTTP_200_OK
+    )
+
+
+@api_view(['DELETE'])
+@permission_classes([permissions.IsAuthenticated])
+def delete_message(request, chatroom_id, message_id):
+    """
+    DELETE /api/chat/rooms/{chatroom_id}/messages/{message_id}/delete/
+    Delete a message (only sender can delete)
+    """
+    try:
+        message = Message.objects.get(
+            pk=message_id,
+            chatroom_id=chatroom_id,
+        )
+    except Message.DoesNotExist:
+        return Response(
+            {'error': 'Message not found'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if message.sender != request.user:
+        return Response(
+            {'error': 'You can only delete your own messages'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    message.is_deleted = True
+    message.content = 'This message has been deleted'
+    message.save(update_fields=['is_deleted', 'content'])
+
+    return Response(
+        {'message': 'Message deleted'},
+        status=status.HTTP_200_OK
+    )

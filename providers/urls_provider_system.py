@@ -32,6 +32,7 @@ from .views_provider_system import (
 )
 from .views_provider_orders import (
     ProviderOrderListView,
+    ProviderOrderDetailView,
     AcceptOrderView,
     RejectOrderView,
     UpdateOrderStatusView,
@@ -93,6 +94,7 @@ provider_system_urls = [
     # PROVIDER ORDER MANAGEMENT
     # ============================================================================
     path('provider/orders/', ProviderOrderListView.as_view(), name='provider-orders-list'),
+    path('provider/orders/<int:pk>/', ProviderOrderDetailView.as_view(), name='provider-orders-detail'),
     path('provider/orders/<int:pk>/accept/', AcceptOrderView.as_view(), name='provider-orders-accept'),
     path('provider/orders/<int:pk>/reject/', RejectOrderView.as_view(), name='provider-orders-reject'),
     path('provider/orders/<int:pk>/status/', UpdateOrderStatusView.as_view(), name='provider-orders-status'),

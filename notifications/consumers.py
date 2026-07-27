@@ -10,6 +10,7 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
 
     async def connect(self):
         self.user = self.scope['user']
+        print(f"WS_DEBUG [4/4] NotificationConsumer.connect() — user={self.user} authenticated={self.user.is_authenticated}")
 
         if not self.user.is_authenticated:
             await self.close()

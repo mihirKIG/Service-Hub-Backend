@@ -233,7 +233,7 @@ class CancelOrderView(APIView):
     Cancel an order
     """
     permission_classes = [IsApprovedProvider]
-    
+
     def post(self, request, pk):
         try:
             order = Booking.objects.get(
@@ -245,30 +245,44 @@ class CancelOrderView(APIView):
                 'success': False,
                 'message': 'Order not found'
             }, status=status.HTTP_404_NOT_FOUND)
-        
+
         # Check if order can be cancelled
         if order.status in ['completed', 'cancelled']:
             return Response({
                 'success': False,
                 'message': f'Cannot cancel {order.status} order'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+
         reason = request.data.get('reason', '')
-        
+
         order.status = 'cancelled'
         order.cancellation_reason = reason
         order.cancelled_at = timezone.now()
         order.cancelled_by = request.user
         order.save()
-        
+
         # Notify customer that order was cancelled
         try:
             notify_booking_cancelled(order, cancelled_by='provider')
         except Exception as e:
             print(f"Failed to send order cancel notification: {e}")
-        
+
         return Response({
             'success': True,
             'message': 'Order cancelled',
             'data': BookingSerializer(order).data
         }, status=status.HTTP_200_OK)
+
+
+class ProviderOrderDetailView(generics.RetrieveAPIView):
+    """
+    GET /api/provider/orders/{id}/
+    Get single order details
+    """
+    serializer_class = BookingSerializer
+    permission_classes = [IsApprovedProvider]
+
+    def get_queryset(self):
+        return Booking.objects.filter(
+            provider_user=self.request.user
+        ).select_related('customer', 'provider')

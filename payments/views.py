@@ -1,3 +1,4 @@
+from django.db.models import Sum
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -36,6 +37,11 @@ class PaymentViewSet(viewsets.ModelViewSet):
         total_amount = Decimal(data['total_amount'])
         advance_amount = total_amount * Decimal('0.10')  # 10% advance
         
+        # Use frontend-provided redirect URLs if available, otherwise fall back to settings
+        success_url = data.get('success_url') or settings.PAYMENT_SUCCESS_URL
+        fail_url = data.get('fail_url') or settings.PAYMENT_FAIL_URL
+        cancel_url = data.get('cancel_url') or settings.PAYMENT_CANCEL_URL
+        
         # Generate unique transaction ID
         tran_id = f"TXN{uuid.uuid4().hex[:12].upper()}{int(datetime.now().timestamp())}"
         
@@ -46,6 +52,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
             tran_id=tran_id,
             payment_type='advance',
             amount=advance_amount,
+            payment_method=data.get('payment_method', 'bkash'),
             status='pending'
         )
         
@@ -62,9 +69,9 @@ class PaymentViewSet(viewsets.ModelViewSet):
             'total_amount': float(advance_amount),
             'currency': 'BDT',
             'tran_id': tran_id,
-            'success_url': f"{settings.PAYMENT_SUCCESS_URL}?tran_id={tran_id}",
-            'fail_url': f"{settings.PAYMENT_FAIL_URL}?tran_id={tran_id}",
-            'cancel_url': f"{settings.PAYMENT_CANCEL_URL}?tran_id={tran_id}",
+            'success_url': f"{success_url}?tran_id={tran_id}",
+            'fail_url': f"{fail_url}?tran_id={tran_id}",
+            'cancel_url': f"{cancel_url}?tran_id={tran_id}",
             'ipn_url': settings.PAYMENT_IPN_URL,
             'cus_name': data['customer_name'],
             'cus_email': data['customer_email'],
@@ -83,7 +90,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
             payment.payment_response = {
                 'status': 'SUCCESS',
                 'tran_id': tran_id,
-                'GatewayPageURL': f'{settings.FRONTEND_URL}/payment/test?tran_id={tran_id}',
+                'GatewayPageURL': f"{success_url}?tran_id={tran_id}",
                 'test_mode': True
             }
             payment.save()
@@ -91,7 +98,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
             return Response({
                 'success': True,
                 'payment_id': payment.id,
-                'gateway_url': f'{settings.FRONTEND_URL}/payment/test?tran_id={tran_id}',
+                'gateway_url': f"{success_url}?tran_id={tran_id}",
                 'tran_id': tran_id,
                 'amount': float(advance_amount),
                 'total_amount': float(total_amount),
@@ -322,7 +329,74 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return Response({
             'success': True,
             'payments': serializer.data
-        })    
+        })
+
+    @action(detail=False, methods=['get'], url_path='stats')
+    def payment_stats(self, request):
+        """Get payment statistics for the authenticated user"""
+        user_payments = Payment.objects.filter(user=request.user)
+        stats = {
+            'total': user_payments.count(),
+            'completed': user_payments.filter(status='completed').count(),
+            'pending': user_payments.filter(status='pending').count(),
+            'failed': user_payments.filter(status='failed').count(),
+            'total_amount': float(user_payments.aggregate(Sum('amount'))['amount__sum'] or 0),
+        }
+        return Response(stats, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='by-tran/(?P<tranId>[^/.]+)')
+    def by_tran(self, request, tranId=None):
+        """Get payment by transaction ID"""
+        try:
+            payment = Payment.objects.get(tran_id=tranId)
+            serializer = PaymentSerializer(payment)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        except Payment.DoesNotExist:
+            return Response(
+                {'error': 'Payment not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+    @action(detail=True, methods=['post'])
+    def refund(self, request, pk=None):
+        """Process refund for a payment"""
+        try:
+            payment = Payment.objects.get(pk=pk, user=request.user)
+        except Payment.DoesNotExist:
+            return Response(
+                {'error': 'Payment not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if payment.status != 'completed':
+            return Response(
+                {'error': 'Only completed payments can be refunded'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        reason = request.data.get('reason', '')
+        if not reason:
+            return Response(
+                {'error': 'Refund reason is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        refund_id = f"REF{uuid.uuid4().hex[:12].upper()}"
+
+        payment.status = 'refunded'
+        payment.payment_response = {
+            **payment.payment_response,
+            'refund_id': refund_id,
+            'refund_reason': reason,
+        }
+        payment.save()
+
+        return Response({
+            'refund_id': refund_id,
+            'status': 'pending',
+            'amount': float(payment.amount),
+            'message': 'Refund request submitted',
+        }, status=status.HTTP_200_OK)    
     @action(detail=False, methods=['post'], permission_classes=[])
     def test_complete(self, request):
         """

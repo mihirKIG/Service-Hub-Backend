@@ -346,6 +346,128 @@ class RoleStatusView(APIView):
         }, status=status.HTTP_200_OK)
 
 
+class ProfileImageUploadView(APIView):
+    """
+    POST /api/users/profile/upload-image/
+    Upload profile image file
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        file = request.FILES.get('image')
+        if not file:
+            return Response(
+                {'error': 'No image file provided'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        allowed_types = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+        if file.content_type not in allowed_types:
+            return Response(
+                {'error': 'Invalid file type. Allowed: JPEG, PNG, WebP, GIF'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if file.size > 5 * 1024 * 1024:
+            return Response(
+                {'error': 'File size must be less than 5MB'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        user = request.user
+        user.profile_picture = file
+        user.save(update_fields=['profile_picture'])
+
+        return Response({
+            'message': 'Image uploaded successfully',
+            'image_url': user.profile_picture.url if user.profile_picture else None,
+        }, status=status.HTTP_200_OK)
+
+
+class ChangePasswordView(APIView):
+    """
+    POST /api/users/change-password/
+    Change user password
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+
+        if not old_password or not new_password:
+            return Response(
+                {'error': 'Both old_password and new_password are required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        user = request.user
+
+        if not user.check_password(old_password):
+            return Response(
+                {'error': 'Wrong password'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if len(new_password) < 6:
+            return Response(
+                {'error': 'New password must be at least 6 characters'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        user.set_password(new_password)
+        user.save()
+
+        return Response({'message': 'Password changed successfully'}, status=status.HTTP_200_OK)
+
+
+class UserStatsView(APIView):
+    """
+    GET /api/users/stats/
+    Get user statistics
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        from bookings.models import Booking
+        from payments.models import Payment
+        from reviews.models import Review
+
+        bookings = Booking.objects.filter(customer=user)
+        total_bookings = bookings.count()
+        completed_bookings = bookings.filter(status='completed').count()
+        cancelled_bookings = bookings.filter(status='cancelled').count()
+
+        payments = Payment.objects.filter(user=user, status='completed')
+        total_spent = sum(p.amount for p in payments)
+
+        reviews_given = Review.objects.filter(customer=user).count()
+
+        return Response({
+            'total_bookings': total_bookings,
+            'completed_bookings': completed_bookings,
+            'cancelled_bookings': cancelled_bookings,
+            'total_spent': float(total_spent),
+            'reviews': reviews_given,
+        }, status=status.HTTP_200_OK)
+
+
+class DeleteAccountView(APIView):
+    """
+    DELETE /api/users/profile/
+    Delete user account
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request):
+        user = request.user
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+
+        return Response({'message': 'Account deleted successfully'}, status=status.HTTP_200_OK)
+
+
 class AdminLoginView(APIView):
     """
     POST /api/users/admin-login/

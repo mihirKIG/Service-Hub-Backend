@@ -5,6 +5,10 @@ from .views import (
     VerifyOTPView,
     GoogleAuthView,
     UserProfileView,
+    ProfileImageUploadView,
+    ChangePasswordView,
+    UserStatsView,
+    DeleteAccountView,
     LogoutView,
     RoleStatusView,
     AdminLoginView
@@ -27,7 +31,15 @@ urlpatterns = [
     
     # User Profile
     path('profile/', UserProfileView.as_view(), name='profile'),
-    
+    path('profile/upload-image/', ProfileImageUploadView.as_view(), name='upload-image'),
+    path('profile/delete/', DeleteAccountView.as_view(), name='delete-account'),
+
+    # Password
+    path('change-password/', ChangePasswordView.as_view(), name='change-password'),
+
+    # Stats
+    path('stats/', UserStatsView.as_view(), name='user-stats'),
+
     # Role Status
     path('role-status/', RoleStatusView.as_view(), name='role-status'),
 ]

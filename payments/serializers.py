@@ -16,6 +16,10 @@ class PaymentInitiateSerializer(serializers.Serializer):
     customer_email = serializers.EmailField()
     customer_phone = serializers.CharField(max_length=15)
     customer_address = serializers.CharField(max_length=255)
+    payment_method = serializers.CharField(max_length=50, required=False, default='bkash')
+    success_url = serializers.URLField(required=False, allow_blank=True)
+    fail_url = serializers.URLField(required=False, allow_blank=True)
+    cancel_url = serializers.URLField(required=False, allow_blank=True)
 
 
 # ============================================================================
