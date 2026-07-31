@@ -39,6 +39,7 @@ urlpatterns = [
     path('api/reviews/', include('reviews.urls')),
     path('api/notifications/', include('notifications.urls')),
     path('api/chat/', include('chat.urls')),
+    path('api/ai-chat/', include('ai_chat.urls')),
     
     # File Upload
     path('api/upload/', FileUploadView.as_view(), name='file-upload'),

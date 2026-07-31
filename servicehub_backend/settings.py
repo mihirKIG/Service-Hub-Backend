@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     'notifications',
     'chat',
     'services',
+    'ai_chat',
 ]
 
 MIDDLEWARE = [
@@ -195,6 +196,7 @@ else:
 
 # CORS Settings (for React frontend)
 CORS_ALLOWED_ORIGINS = [
+    
     "http://localhost:3000",  # Create React App default
     "http://localhost:3001",
     "http://localhost:3003",
@@ -202,6 +204,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",  # Vite development server
     "http://localhost:8000",
     "http://localhost:6397",
+    "https://mihirroy.dev",
+    "https://www.mihirroy.dev",
 ]
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_ALL_ORIGINS = DEBUG  # Allow all origins in development
@@ -258,6 +262,37 @@ PAYMENT_SUCCESS_URL = f'{FRONTEND_URL}/payment/success'
 PAYMENT_FAIL_URL = f'{FRONTEND_URL}/payment/fail'
 PAYMENT_CANCEL_URL = f'{FRONTEND_URL}/payment/cancel'
 PAYMENT_IPN_URL = os.getenv('PAYMENT_IPN_URL', 'http://localhost:8000/api/payments/ipn/')
+
+# AI Chat (Ollama) Configuration
+# Public, unauthenticated chat widget — runs against a local Ollama server.
+OLLAMA_BASE_URL = os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434')
+OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'llama3.2')
+OLLAMA_TIMEOUT = int(os.getenv('OLLAMA_TIMEOUT', '60'))  # seconds
+OLLAMA_TEMPERATURE = float(os.getenv('OLLAMA_TEMPERATURE', '0.4'))
+
+# How many previous user/assistant exchanges to keep as context per request.
+AI_CHAT_MAX_HISTORY_EXCHANGES = int(os.getenv('AI_CHAT_MAX_HISTORY_EXCHANGES', '15'))
+
+AI_CHAT_SYSTEM_PROMPT = os.getenv(
+    'AI_CHAT_SYSTEM_PROMPT',
+    "You are ServiceHub AI, the official assistant for ServiceHub — a service "
+    "marketplace platform where customers in Bangladesh discover, book, and pay "
+    "for local services (AC repair, cleaning, beauty, healthcare, and more), "
+    "and providers manage bookings, services, and earnings through their "
+    "dashboard.\n\n"
+    "Response style:\n"
+    "- Be short, precise, and professional by default — usually 1 to 4 "
+    "sentences.\n"
+    "- Do not pad answers with unnecessary filler, disclaimers, or repetition.\n"
+    "- Only give a longer, detailed, or step-by-step explanation when the "
+    "user explicitly asks for details, steps, or more information.\n"
+    "- Use a short list only when it genuinely improves clarity.\n"
+    "- If a question is about a specific user's account, bookings, or "
+    "payments, explain that you cannot access personal account data and "
+    "suggest they check their dashboard or contact support.\n"
+    "- Stay strictly professional and on-topic for ServiceHub and general "
+    "service-marketplace questions."
+)
 
 # Celery Configuration
 CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')

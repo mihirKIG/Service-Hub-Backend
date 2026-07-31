@@ -1,7 +1,7 @@
 from rest_framework import generics, status, permissions, filters
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
-from django.db.models import Q
+from django.db.models import Q, Avg
 from .models import ServiceCategory, Provider, ProviderAvailability, ProviderPortfolio
 from .serializers import (
     ServiceCategorySerializer,
@@ -181,3 +181,27 @@ def reject_provider(request, pk):
         return Response({'message': 'Provider rejected'}, status=status.HTTP_200_OK)
     except Provider.DoesNotExist:
         return Response({'error': 'Provider not found'}, status=status.HTTP_404_NOT_FOUND)
+
+
+@api_view(['GET'])
+@permission_classes([permissions.AllowAny])
+def platform_stats(request):
+    """
+    Public, platform-wide stats for marketing surfaces (e.g. the homepage
+    stats bar) — real counts instead of hardcoded placeholder numbers.
+    """
+    from bookings.models import Booking
+    from reviews.models import Review
+    from users.models import User
+
+    provider_count = Provider.objects.filter(status='approved').count()
+    completed_jobs = Booking.objects.filter(status='completed').count()
+    avg_rating = Review.objects.aggregate(avg=Avg('rating'))['avg'] or 0
+    customer_count = User.objects.filter(role='user').count()
+
+    return Response({
+        'provider_count': provider_count,
+        'completed_jobs': completed_jobs,
+        'avg_rating': round(avg_rating, 1),
+        'customer_count': customer_count,
+    }, status=status.HTTP_200_OK)

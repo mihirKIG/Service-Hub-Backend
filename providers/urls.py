@@ -12,14 +12,18 @@ from .views import (
     ProviderPortfolioListView,
     ProviderPortfolioDetailView,
     approve_provider,
-    reject_provider
+    reject_provider,
+    platform_stats
 )
 
 urlpatterns = [
     # Service Categories
     path('categories/', ServiceCategoryListView.as_view(), name='category-list'),
     path('categories/<int:pk>/', ServiceCategoryDetailView.as_view(), name='category-detail'),
-    
+
+    # Public platform-wide stats (homepage stats bar)
+    path('platform-stats/', platform_stats, name='platform-stats'),
+
     # Providers (Legacy)
     path('', ProviderListView.as_view(), name='provider-list'),
     path('create/', ProviderCreateView.as_view(), name='provider-create'),

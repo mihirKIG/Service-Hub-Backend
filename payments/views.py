@@ -174,7 +174,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 'message': f'Payment gateway error: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny], authentication_classes=[])
     def validate(self, request):
         """
         Validate payment after successful transaction
